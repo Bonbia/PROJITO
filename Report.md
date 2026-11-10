@@ -179,7 +179,7 @@ samples = lhs(problem, 20)  # 20 Latin hypercube samples: a row per design, a co
 First version of the surrogate model with Problem definition : [Surrogate.ipynb](/SurrogateNotebook.ipynb)
 
 
-After Talking with the teacher I modify the problem cell.
+After Talking with the teacher and reading the slides information, I modify the problem cell.
 
 <details>
 <summary>Here</summary>
@@ -189,12 +189,10 @@ After Talking with the teacher I modify the problem cell.
 # Written by the platform from the problem you defined; change it as you like.
 # It needs two names from the cell above: idf (the model, bdopt.load_idf) and epw_file (the weather file).
 # Every selector is checked against the model when the evaluator is created, with suggestions for a typo.
-from bdopt import (
-    CategoryParameter, EnergyPlusEvaluator, FieldSelector, Parameter, Problem, RangeParameter,
-)
+from bdopt import EnergyPlusEvaluator, FieldSelector, Parameter, Problem, RangeParameter
 from bdopt.sampling import lhs
 
-# 8 parameters = 8 columns of `samples`, however many objects each one writes.
+# 4 parameters = 4 columns of `samples`, however many objects each one writes.
 parameters = []
 
 # External walls conductivity _InsulationEX_.01
@@ -206,7 +204,7 @@ external_walls_conductivity_sel = FieldSelector(
 )
 parameters.append(Parameter(
     selector=external_walls_conductivity_sel,
-    value_descriptor=RangeParameter(0.017, 0.051),
+    value_descriptor=RangeParameter(0.017, 0.1),
     name="External walls conductivity _InsulationEX_.01",
 ))
 
@@ -232,7 +230,7 @@ external_walls_thickness_ins_sel = FieldSelector(
 )
 parameters.append(Parameter(
     selector=external_walls_thickness_ins_sel,
-    value_descriptor=RangeParameter(0.02, 0.3),
+    value_descriptor=RangeParameter(0.05, 0.15),
     name="External walls thickness _InsulationEX_.01",
 ))
 
@@ -245,78 +243,8 @@ roof_thickness_insulationex_sel = FieldSelector(
 )
 parameters.append(Parameter(
     selector=roof_thickness_insulationex_sel,
-    value_descriptor=RangeParameter(0.02, 0.3),
+    value_descriptor=RangeParameter(0.08, 0.2),
     name="Roof thickness _InsulationEX_Roof_.01",
-))
-
-# People Activity Level Schedule Name
-#   writes every People object, field "Activity Level Schedule Name"
-#   The column holds the option itself; problem.json numbered the options:
-#     1 = Activity Schedule 285, 2 = Activity Schedule 292, 3 = Activity Schedule 299,
-#     4 = Activity Schedule 306, 5 = Activity Schedule 313
-people_activity_level_schedu_sel = FieldSelector(
-    class_name="People",
-    object_name="*",
-    field_name="Activity Level Schedule Name",
-)
-people_activity_level_schedu_options = CategoryParameter([
-    "Activity Schedule 285", "Activity Schedule 292", "Activity Schedule 299",
-    "Activity Schedule 306", "Activity Schedule 313",
-])
-parameters.append(Parameter(
-    selector=people_activity_level_schedu_sel,
-    value_descriptor=people_activity_level_schedu_options,
-    name="People Activity Level Schedule Name",
-))
-
-# ZoneVentilation:DesignFlowRate Air Changes per Hour
-#   writes every ZoneVentilation:DesignFlowRate object, field "Air Changes per Hour"
-zoneventilation_designflowra_sel = FieldSelector(
-    class_name="ZoneVentilation:DesignFlowRate",
-    object_name="*",
-    field_name="Air Changes per Hour",
-)
-parameters.append(Parameter(
-    selector=zoneventilation_designflowra_sel,
-    value_descriptor=RangeParameter(0.5, 1.5),
-    name="ZoneVentilation:DesignFlowRate Air Changes per Hour",
-))
-
-# ZoneInfiltration:DesignFlowRate Air Changes per Hour
-#   writes every ZoneInfiltration:DesignFlowRate object, field "Air Changes per Hour"
-zoneinfiltration_designflowr_sel = FieldSelector(
-    class_name="ZoneInfiltration:DesignFlowRate",
-    object_name="*",
-    field_name="Air Changes per Hour",
-)
-parameters.append(Parameter(
-    selector=zoneinfiltration_designflowr_sel,
-    value_descriptor=RangeParameter(0.05, 0.15),
-    name="ZoneInfiltration:DesignFlowRate Air Changes per Hour",
-))
-
-# ZoneHVAC:IdealLoadsAirSystem Cooling Availability Schedule Name
-#   writes every ZoneHVAC:IdealLoadsAirSystem object, field "Cooling Availability Schedule Name"
-#   The column holds the option itself; problem.json numbered the options:
-#     1 = Block1:OfficeXSWX1f Cooling Availability Sch,
-#     2 = Block1:OfficeXSEX1f Cooling Availability Sch,
-#     3 = Block1:OfficeXNWX1f Cooling Availability Sch,
-#     4 = Block1:OfficeXNEX1f Cooling Availability Sch,
-#     5 = Block1:CorridorX1f Cooling Availability Sch
-zonehvac_idealloadsairsystem_sel = FieldSelector(
-    class_name="ZoneHVAC:IdealLoadsAirSystem",
-    object_name="*",
-    field_name="Cooling Availability Schedule Name",
-)
-zonehvac_idealloadsairsystem_options = CategoryParameter([
-    "Block1:OfficeXSWX1f Cooling Availability Sch", "Block1:OfficeXSEX1f Cooling Availability Sch",
-    "Block1:OfficeXNWX1f Cooling Availability Sch", "Block1:OfficeXNEX1f Cooling Availability Sch",
-    "Block1:CorridorX1f Cooling Availability Sch",
-])
-parameters.append(Parameter(
-    selector=zonehvac_idealloadsairsystem_sel,
-    value_descriptor=zonehvac_idealloadsairsystem_options,
-    name="ZoneHVAC:IdealLoadsAirSystem Cooling Availability Schedule Name",
 ))
 
 # Objectives: meters, summed over the run period, in joules.
@@ -343,8 +271,15 @@ evaluator = EnergyPlusEvaluator(
 
 samples = lhs(problem, 20)  # 20 Latin hypercube samples: a row per design, a column per parameter
 # lhs(problem, 20, seed=1) gives the same samples every time, and runs already done are not repeated (the cache lives in /tmp/bdopt_runs, so until the container is recreated).
-
 ```
 
 </details>
+After I have define the problem I generate my sample by using the LHS method.
+After my point are generated I simulate the output with the evaluator from EnergyPlus.
+This evaluation gives me the output I am going to calibrate my surrogate model on.
+We can hope that the more point the better it is. (I will try to find a good number of point to run the training on) Once are simulation are done we save it in a csv file so we don t have to run again the evaluation.
+
+I tried to train two models from bdopt Gaussian process and the Multi Layer Perceptron (MLP).
+
+To get the files go to backend/surrogatenb
 
