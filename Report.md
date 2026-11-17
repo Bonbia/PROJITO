@@ -1339,4 +1339,339 @@ The optimization algorithm (e.g., NSGA-II or LHS) aims to **simultaneously minim
 
 I finished the simulation with the perfect IDF and the model is not simulating the same thing as energy Plus is. 
 
-I need to modify or train it again
+I need to modify or train it again with more sample.
+
+I trained with 100 samples for ~50 parameters.
+
+I added more sample to try to fit all the parameters.
+But the I still got some errors for the Heating.
+
+I tried to fit an MLP to see if it would work.
+The MLP is working but the IDF given is not running with the EnergyPlus Simulation.
+
+
+
+
+I did tried a new sessions to work on a fresh start and defined a new and maybe simpler problem first.
+I also saw that they were more objectives to try (ex carbon footprint.).
+
+<details>
+
+<summary>New simpler pb</summary>
+
+```
+    # Define the problem: what to vary (parameters), what to improve (objectives), how EnergyPlus is run.
+    # Written by the platform from the problem you defined; change it as you like.
+    # It needs two names from the cell above: idf (the model, bdopt.load_idf) and epw_file (the weather file).
+    # Every selector is checked against the model when the evaluator is created, with suggestions for a typo.
+    from bdopt import (
+        CategoryParameter, EnergyPlusEvaluator, FieldSelector, MultiSelector, Parameter, Problem,
+        RangeParameter,
+    )
+    from bdopt.sampling import lhs
+
+    # The blinds over the windows whose construction changes. A blind given as a shaded construction only fits
+    # the glazing it was built with; given as a material it fits whichever glazing a sample picks.
+    # WindowShadingControl, by position in the IDD (the name is field 0):
+    #   field 4 is "Construction with Shading Name", field 10 is "Shading Device Material Name".
+    for control, blind in [
+        ("11001", "20002"), ("21001", "20002"), ("11002", "20002"), ("11003", "20002"),
+    ]:
+        shading = idf.find("WindowShadingControl", control)[0]
+        shading.set(10, blind)
+        shading.set(4, "")
+
+    # 15 parameters = 15 columns of `samples`, however many objects each one writes.
+    parameters = []
+
+    # External walls conductivity _InsulationEX_.01
+    #   writes 1 Material object, field "Conductivity"
+    external_walls_conductivity_sel = FieldSelector(
+        class_name="Material",
+        object_name="_InsulationEX_.01",
+        field_name="Conductivity",
+    )
+    parameters.append(Parameter(
+        selector=external_walls_conductivity_sel,
+        value_descriptor=RangeParameter(0.017, 0.1),
+        name="External walls conductivity _InsulationEX_.01",
+    ))
+
+    # External walls thickness _InsulationEX_.01
+    #   writes 1 Material object, field "Thickness"
+    external_walls_thickness_ins_sel = FieldSelector(
+        class_name="Material",
+        object_name="_InsulationEX_.01",
+        field_name="Thickness",
+    )
+    parameters.append(Parameter(
+        selector=external_walls_thickness_ins_sel,
+        value_descriptor=RangeParameter(0.05, 0.15),
+        name="External walls thickness _InsulationEX_.01",
+    ))
+
+    # Roof conductivity _InsulationEX_Roof_.01
+    #   writes 1 Material object, field "Conductivity"
+    roof_conductivity_insulation_sel = FieldSelector(
+        class_name="Material",
+        object_name="_InsulationEX_Roof_.01",
+        field_name="Conductivity",
+    )
+    parameters.append(Parameter(
+        selector=roof_conductivity_insulation_sel,
+        value_descriptor=RangeParameter(0.02, 0.06),
+        name="Roof conductivity _InsulationEX_Roof_.01",
+    ))
+
+    # Roof thickness _InsulationEX_Roof_.01
+    #   writes 1 Material object, field "Thickness"
+    roof_thickness_insulationex_sel = FieldSelector(
+        class_name="Material",
+        object_name="_InsulationEX_Roof_.01",
+        field_name="Thickness",
+    )
+    parameters.append(Parameter(
+        selector=roof_thickness_insulationex_sel,
+        value_descriptor=RangeParameter(0.08, 0.2),
+        name="Roof thickness _InsulationEX_Roof_.01",
+    ))
+
+    # WindowShadingControl Setpoint 2
+    #   writes every WindowShadingControl object, field "Setpoint 2"
+    windowshadingcontrol_setpoin_sel = FieldSelector(
+        class_name="WindowShadingControl",
+        object_name="*",
+        field_name="Setpoint 2",
+    )
+    parameters.append(Parameter(
+        selector=windowshadingcontrol_setpoin_sel,
+        value_descriptor=RangeParameter(60, 180),
+        name="WindowShadingControl Setpoint 2",
+    ))
+
+    # WindowShadingControl Setpoint
+    #   writes every WindowShadingControl object, field "Setpoint"
+    windowshadingcontrol_setpoin_2_sel = FieldSelector(
+        class_name="WindowShadingControl",
+        object_name="*",
+        field_name="Setpoint",
+    )
+    parameters.append(Parameter(
+        selector=windowshadingcontrol_setpoin_2_sel,
+        value_descriptor=RangeParameter(12, 36),
+        name="WindowShadingControl Setpoint",
+    ))
+
+    # Windows construction
+    #   writes 4 FenestrationSurface:Detailed objects, field "Construction Name"
+    #   The column holds the option itself; problem.json numbered the options:
+    #     1 = Sgl Clr 6mm - 1001, 2 = Trp LoE (e2=e5=.1) Clr 3mm/13mm Arg - 1002,
+    #     3 = Dbl LoE (e2=.1) Clr 6mm/13mm Arg - 1003, 4 = Dbl Clr 3mm/6mm Air,
+    #     5 = Dbl Clr 3mm/13mm Arg, 6 = Dbl Clr 3mm/13mm Air, 7 = Dbl Clr 6mm/6mm Air,
+    #     8 = Dbl Clr 6mm/13mm Air, 9 = Dbl Clr 6mm/13mm Arg
+    windows_construction_sel = MultiSelector.from_targets(
+        [
+            "Block1:OfficeXSWX1f_Wall_5_0_0_0_0_0_Win", "Block1:OfficeXSEX1f_Wall_5_0_0_0_0_0_Win",
+            "Block1:OfficeXNWX1f_Wall_3_0_0_0_0_0_Win", "Block1:OfficeXNEX1f_Wall_3_0_0_0_0_0_Win",
+        ],
+        class_name="FenestrationSurface:Detailed", field_name="Construction Name",
+    )
+    windows_construction_options = CategoryParameter([
+        "Sgl Clr 6mm - 1001", "Trp LoE (e2=e5=.1) Clr 3mm/13mm Arg - 1002",
+        "Dbl LoE (e2=.1) Clr 6mm/13mm Arg - 1003", "Dbl Clr 3mm/6mm Air", "Dbl Clr 3mm/13mm Arg",
+        "Dbl Clr 3mm/13mm Air", "Dbl Clr 6mm/6mm Air", "Dbl Clr 6mm/13mm Air", "Dbl Clr 6mm/13mm Arg",
+    ])
+    parameters.append(Parameter(
+        selector=windows_construction_sel,
+        value_descriptor=windows_construction_options,
+        name="Windows construction",
+    ))
+
+    # Daylighting:Controls Lighting Control Type
+    #   writes every Daylighting:Controls object, field "Lighting Control Type"
+    #   The column holds the option itself; problem.json numbered the options:
+    #     1 = Continuous, 2 = Stepped, 3 = ContinuousOff
+    daylighting_controls_lightin_sel = FieldSelector(
+        class_name="Daylighting:Controls",
+        object_name="*",
+        field_name="Lighting Control Type",
+    )
+    daylighting_controls_lightin_options = CategoryParameter([
+        "Continuous", "Stepped", "ContinuousOff",
+    ])
+    parameters.append(Parameter(
+        selector=daylighting_controls_lightin_sel,
+        value_descriptor=daylighting_controls_lightin_options,
+        name="Daylighting:Controls Lighting Control Type",
+    ))
+
+    # Daylighting:Controls Maximum Allowable Discomfort Glare Index
+    #   writes every Daylighting:Controls object, field "Maximum Allowable Discomfort Glare Index"
+    daylighting_controls_maximum_sel = FieldSelector(
+        class_name="Daylighting:Controls",
+        object_name="*",
+        field_name="Maximum Allowable Discomfort Glare Index",
+    )
+    parameters.append(Parameter(
+        selector=daylighting_controls_maximum_sel,
+        value_descriptor=RangeParameter(11, 33),
+        name="Daylighting:Controls Maximum Allowable Discomfort Glare Index",
+    ))
+
+    # Daylighting:Controls Minimum Input Power Fraction for Continuous or ContinuousOff Dimming Control
+    #   writes every Daylighting:Controls object, field "Minimum Input Power Fraction for Continuous or
+    #     ContinuousOff Dimming Control"
+    daylighting_controls_minimum_sel = FieldSelector(
+        class_name="Daylighting:Controls",
+        object_name="*",
+        field_name="Minimum Input Power Fraction for Continuous or ContinuousOff Dimming Control",
+    )
+    parameters.append(Parameter(
+        selector=daylighting_controls_minimum_sel,
+        value_descriptor=RangeParameter(0.05, 0.15),
+        name="Daylighting:Controls Minimum Input Power Fraction for Continuous or ContinuousOff Dimming Control",
+    ))
+
+    # Daylighting:Controls Minimum Light Output Fraction for Continuous or ContinuousOff Dimming Control
+    #   writes every Daylighting:Controls object, field "Minimum Light Output Fraction for Continuous or
+    #     ContinuousOff Dimming Control"
+    daylighting_controls_minimum_2_sel = FieldSelector(
+        class_name="Daylighting:Controls",
+        object_name="*",
+        field_name="Minimum Light Output Fraction for Continuous or ContinuousOff Dimming Control",
+    )
+    parameters.append(Parameter(
+        selector=daylighting_controls_minimum_2_sel,
+        value_descriptor=RangeParameter(0.05, 0.15),
+        name="Daylighting:Controls Minimum Light Output Fraction for Continuous or ContinuousOff Dimming Control",
+    ))
+
+    # People Floor Area per Person
+    #   writes every People object, field "Floor Area per Person"
+    people_floor_area_per_person_sel = FieldSelector(
+        class_name="People",
+        object_name="*",
+        field_name="Floor Area per Person",
+    )
+    parameters.append(Parameter(
+        selector=people_floor_area_per_person_sel,
+        value_descriptor=RangeParameter(2, 10),
+        name="People Floor Area per Person",
+    ))
+
+    # Lights Watts per Zone Floor Area
+    #   writes every Lights object, field "Watts per Zone Floor Area"
+    lights_watts_per_zone_floor_sel = FieldSelector(
+        class_name="Lights",
+        object_name="*",
+        field_name="Watts per Zone Floor Area",
+    )
+    parameters.append(Parameter(
+        selector=lights_watts_per_zone_floor_sel,
+        value_descriptor=RangeParameter(3.8, 12),
+        name="Lights Watts per Zone Floor Area",
+    ))
+
+    # ZoneVentilation:DesignFlowRate Air Changes per Hour
+    #   writes every ZoneVentilation:DesignFlowRate object, field "Air Changes per Hour"
+    zoneventilation_designflowra_sel = FieldSelector(
+        class_name="ZoneVentilation:DesignFlowRate",
+        object_name="*",
+        field_name="Air Changes per Hour",
+    )
+    parameters.append(Parameter(
+        selector=zoneventilation_designflowra_sel,
+        value_descriptor=RangeParameter(0.5, 5),
+        name="ZoneVentilation:DesignFlowRate Air Changes per Hour",
+    ))
+
+    # ZoneInfiltration:DesignFlowRate Air Changes per Hour
+    #   writes every ZoneInfiltration:DesignFlowRate object, field "Air Changes per Hour"
+    zoneinfiltration_designflowr_sel = FieldSelector(
+        class_name="ZoneInfiltration:DesignFlowRate",
+        object_name="*",
+        field_name="Air Changes per Hour",
+    )
+    parameters.append(Parameter(
+        selector=zoneinfiltration_designflowr_sel,
+        value_descriptor=RangeParameter(0.05, 0.6),
+        name="ZoneInfiltration:DesignFlowRate Air Changes per Hour",
+    ))
+
+    # Objectives: meters, summed over the run period, in joules.
+    # A plain name is minimised; MeterReader(name, direction="max") maximises.
+    objectives = [
+        "Electricity:Facility",
+        "DistrictCooling:Facility",
+        "DistrictHeating:Facility",
+    ]
+    problem = Problem(parameters, objectives)
+
+    # EnergyPlus writes every Output:Variable the model asks for into its results database, and a detailed model
+    # asks for hundreds. The objectives are meters, which the evaluator requests by itself, so none of those
+    # variables is needed: they are removed from the copy that is simulated (idf itself is left as it is).
+    # An objective that reads a variable, e.g. VariableReader, makes the evaluator request that variable itself.
+    sim_idf = idf.copy()
+    sim_idf.remove(sim_idf.by_class("Output:Variable"))
+    evaluator = EnergyPlusEvaluator(
+        problem, sim_idf, epw_file,
+        out_dir="/tmp/bdopt_runs",  # run folders on the container's own disk: much faster than a shared folder
+        err_dir="outputdir",        # a run that fails is kept here, with EnergyPlus' error file
+        processes=2,                # EnergyPlus runs in parallel
+    )
+
+    samples = lhs(problem, 20)  # 20 Latin hypercube samples: a row per design, a column per parameter
+    # lhs(problem, 20, seed=1) gives the same samples every time, and runs already done are not repeated (the cache lives in /tmp/bdopt_runs, so until the container is recreated).
+```
+</details>
+
+Here is the list of the surrogate model in the bdopt package.
+
+['AdaBoostSurrogate',
+ 'AutoSurrogate',
+ 'BaggingSurrogate',
+ 'DecisionTreeSurrogate',
+ 'ELMSurrogate',
+ 'ExtraTreesSurrogate',
+ 'GPSurrogate',
+ 'GradientBoostingSurrogate',
+ 'HistGradientBoostingSurrogate',
+ 'KNNSurrogate',
+ 'KernelRidgeSurrogate',
+ 'LassoPolynomialSurrogate',
+ 'LightGBMSurrogate',
+ 'MLPSurrogate',
+ 'PCESurrogate',
+ 'PolynomialSurrogate',
+ 'RBFSurrogate',
+ 'RandomForestSurrogate',
+ 'SURROGATES',
+ 'SVRSurrogate',
+ 'StackingSurrogate',
+ 'Surrogate',
+ 'UniversalKrigingSurrogate',
+ 'XGBoostSurrogate',
+ '_TORCH',
+ '__all__',
+ '__builtins__',
+ '__cached__',
+ '__doc__',
+ '__file__',
+ '__getattr__',
+ '__loader__',
+ '__name__',
+ '__package__',
+ '__path__',
+ '__spec__',
+ '_torch_class',
+ 'base',
+ 'make_surrogate',
+ 'metrics',
+ 'regression_metrics',
+ 'sklearn_models']
+
+
+
+The use of the adaptive Sampling for the medium problem give us better simulation than only the LHS sampling
+
+After talking with the teacher he told me the parameters were good (except for the insulation conductivity as it should be define by the material and not by us).
